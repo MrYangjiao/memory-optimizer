@@ -1,0 +1,6 @@
+# 随附的 Tcl/Tk 运行时属于第三方文件，不计入仓库语言统计
+runtime/** linguist-vendored
+
+# Windows 批处理保持 CRLF
+*.bat text eol=crlf
+
