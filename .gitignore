@@ -4,3 +4,9 @@ config.json
 config.json.tmp
 config.json.bak_test
 error.log
+
+# 打包相关：保留 exe 产物，忽略构建环境与中间文件
+.venv/
+build/
+dist/*
+!dist/内存优化.exe

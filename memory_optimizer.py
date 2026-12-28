@@ -60,13 +60,34 @@ PROC_HEADINGS = {
 }
 
 
+def _is_frozen() -> bool:
+    """是否以打包后的 exe（PyInstaller）方式运行。"""
+    return bool(getattr(sys, "frozen", False))
+
+
+def _app_dir() -> str:
+    """程序所在目录：打包后是 exe 所在目录（用来放 config.json / error.log）；
+    脚本运行时是脚本目录。"""
+    if _is_frozen():
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _resource_dir() -> str:
+    """随程序附带的资源目录（runtime/、assets/）。onefile 打包后位于临时解压目录 sys._MEIPASS。"""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        return str(meipass)
+    return os.path.dirname(os.path.abspath(__file__))
+
+
 def _config_path() -> str:
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+    return os.path.join(_app_dir(), "config.json")
 
 
 def _write_error_log(text: str) -> None:
     try:
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "error.log")
+        path = os.path.join(_app_dir(), "error.log")
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}]\n{text}\n")
     except OSError:
@@ -108,12 +129,13 @@ class MemoryOptimizerApp(tk.Tk):
         super().__init__()
         self.title(APP_TITLE)
         self.configure(bg=BG)
+        self._apply_icon()
         try:
             self._scale = max(1.0, self.winfo_fpixels("1i") / 96.0)
         except Exception:
             self._scale = 1.0
 
-        self.base_dir = os.path.dirname(os.path.abspath(__file__))
+        self.base_dir = _app_dir()
         self.config_path = _config_path()
         self.cfg = core.load_config(self.config_path)
         self.admin = core.is_admin()
@@ -149,6 +171,15 @@ class MemoryOptimizerApp(tk.Tk):
         self._overview_job = self.after(2000, self._tick_overview)
 
     # ------------------------------------------------------------------ 尺寸与样式
+
+    def _apply_icon(self) -> None:
+        """设置窗口/任务栏图标（assets/app_icon.ico 存在时）。"""
+        icon_path = os.path.join(_resource_dir(), "assets", "app_icon.ico")
+        if os.path.isfile(icon_path):
+            try:
+                self.iconbitmap(icon_path)
+            except tk.TclError:
+                pass
 
     def px(self, value: float) -> int:
         """把 96 DPI 下的逻辑像素换算成当前缩放下的实际像素。"""
@@ -898,19 +929,26 @@ class MemoryOptimizerApp(tk.Tk):
         if self.admin:
             return
         try:
-            exe = sys.executable
-            pythonw = os.path.join(os.path.dirname(exe), "pythonw.exe")
-            if os.path.isfile(pythonw):
-                exe = pythonw
-            script = os.path.abspath(__file__)
+            if _is_frozen():
+                # 打包后的 exe：直接以管理员身份重新启动自己
+                exe = sys.executable
+                params = ""
+                workdir = _app_dir()
+            else:
+                exe = sys.executable
+                pythonw = os.path.join(os.path.dirname(exe), "pythonw.exe")
+                if os.path.isfile(pythonw):
+                    exe = pythonw
+                script = os.path.abspath(__file__)
+                params = f'"{script}"'
+                workdir = os.path.dirname(script)
             shell32 = ctypes.WinDLL("shell32", use_last_error=True)
             shell32.ShellExecuteW.argtypes = [
                 ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p,
                 ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_int,
             ]
             shell32.ShellExecuteW.restype = ctypes.c_void_p
-            ret = shell32.ShellExecuteW(None, "runas", exe, f'"{script}"',
-                                        os.path.dirname(script), 1)
+            ret = shell32.ShellExecuteW(None, "runas", exe, params, workdir, 1)
             code = int(ret or 0)
             if code > 32:
                 self._on_close()
@@ -986,8 +1024,11 @@ def run_cli_optimize() -> int:
 
 
 def _prepare_bundled_tcl() -> None:
-    """当前 Python 运行时缺少 Tcl/Tk 脚本库时，使用随工具附带的 runtime 目录。"""
-    base = os.path.dirname(os.path.abspath(__file__))
+    """当前 Python 运行时缺少 Tcl/Tk 脚本库时，使用随工具附带的 runtime 目录。
+
+    打包成 exe 后，Tcl/Tk 由 PyInstaller 收集并在其启动钩子里自动设置，这里只在脚本方式运行时生效。
+    """
+    base = _resource_dir()
     tcl_dir = os.path.join(base, "runtime", "tcl8.6")
     tk_dir = os.path.join(base, "runtime", "tk8.6")
     if not os.environ.get("TCL_LIBRARY") and os.path.isdir(tcl_dir):
@@ -997,16 +1038,21 @@ def _prepare_bundled_tcl() -> None:
 
 
 def main() -> None:
-    if "--help" in sys.argv or "-h" in sys.argv:
-        print("用法：python memory_optimizer.py [--debug | --optimize]")
-        print("  （不带参数）启动桌面界面；--debug 打印内存与进程归类；--optimize 不开界面执行一次优化")
-        return
-    if "--debug" in sys.argv:
-        run_cli_debug()
-        return
-    if "--optimize" in sys.argv:
-        run_cli_optimize()
-        return
+    cli_args = ("--help", "-h", "--debug", "--optimize")
+    if any(a in sys.argv for a in cli_args):
+        if _is_frozen():
+            # 窗口版 exe 没有控制台，命令行参数只在脚本方式（python memory_optimizer.py --debug）下可用
+            return
+        if "--help" in sys.argv or "-h" in sys.argv:
+            print("用法：python memory_optimizer.py [--debug | --optimize]")
+            print("  （不带参数）启动桌面界面；--debug 打印内存与进程归类；--optimize 不开界面执行一次优化")
+            return
+        if "--debug" in sys.argv:
+            run_cli_debug()
+            return
+        if "--optimize" in sys.argv:
+            run_cli_optimize()
+            return
 
     # 高 DPI 适配，避免界面发虚
     try:

@@ -6,7 +6,12 @@
 
 ## 使用
 
-双击 `启动内存优化.bat` 打开窗口。
+两种启动方式，二选一：
+
+- **exe 版（推荐）**：双击 `dist\内存优化.exe`，不需要安装 Python；单文件约 11 MB，可以单独复制到桌面或任意文件夹使用（`config.json` 会生成在 exe 旁边）。
+- **脚本版**：双击 `启动内存优化.bat`（使用本机或豆包运行时里的 Python 3）。
+
+> exe 没有数字签名，首次运行时 Windows 可能提示「Windows 已保护你的电脑」，点「更多信息」→「仍要运行」即可；单文件 exe 首次打开要解压到临时目录，约需 1~2 秒。
 
 1. 看顶部卡片：当前内存占用、可用内存、系统缓存、当前可整理的总内存。
 2. 点 **一键优化**（约 1~3 秒）。完成后会显示「可用内存 X → Y（+Z）」，并在下方「优化记录」里写明整理了多少进程、跳过了谁。
@@ -53,20 +58,36 @@
 
 - `memory_optimizer.py`：主程序界面（Python 3 + Tkinter）+ 命令行入口
 - `mem_core.py`：核心逻辑（ctypes 调用 Windows API，无第三方依赖）
-- `启动内存优化.bat`：双击启动
+- `dist/内存优化.exe`：打包好的单文件软件（双击即用）
+- `build_exe.py`：重新打包 exe 的脚本（PyInstaller）
+- `assets/`：应用图标（`app_icon.ico` / `app_icon.png`）
+- `启动内存优化.bat`：脚本版启动器
 - `runtime/`：随工具附带的 Tcl/Tk 运行时（当前 Python 环境缺少 Tcl/Tk 数据文件时自动使用）
-- `tests/test_mem_core.py`：核心逻辑单元测试
+- `tests/`：核心逻辑与路径处理的单元测试
 - `samples/`：界面截图
-- `config.json`：白名单与上次优化结果（首次修改设置或优化时自动生成）
+- `config.json`：白名单与上次优化结果（首次修改设置或优化时自动生成，exe 版生成在 exe 旁）
 - `error.log`：出错时才生成
+- `.venv/`：打包用虚拟环境（仅重新打包时需要，可删）
 
 ## 命令行调试
 
 ```powershell
 python memory_optimizer.py --debug      # 打印内存状态、各状态进程数、前 20 个进程
 python memory_optimizer.py --optimize   # 不开界面直接执行一次优化
-python -m unittest discover -s tests -v # 运行单元测试
+python -m unittest discover -s tests -v # 运行单元测试（14 项）
 ```
+
+（窗口版 exe 没有控制台，这些调试参数只在 `python memory_optimizer.py` 脚本方式下可用。）
+
+## 打包成 exe
+
+```powershell
+uv venv .venv --python python --seed
+.venv\Scripts\python.exe -m pip install pyinstaller
+.venv\Scripts\python.exe build_exe.py
+```
+
+产物为 `dist\内存优化.exe`（PyInstaller `--onefile --windowed`，自动带入 `assets/app_icon.ico` 与 Tcl/Tk 运行时）。exe 运行时，`config.json` 和 `error.log` 都写在 exe 所在目录。
 
 ## 常见问题
 
