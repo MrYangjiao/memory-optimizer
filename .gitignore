@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+config.json
+config.json.tmp
+config.json.bak_test
+error.log
